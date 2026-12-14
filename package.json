@@ -1,0 +1,9 @@
+{
+  "name": "grand-hide",
+  "version": "1.0.0",
+  "description": "The Grand Hide - browser multiplayer hide & seek heist",
+  "main": "server.js",
+  "private": true,
+  "scripts": { "start": "node server.js" },
+  "dependencies": { "ws": "^8.23.2" }
+}
