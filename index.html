@@ -1,0 +1,776 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Grand Hide</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; color: #f4e7cf; font-family: Georgia, 'Times New Roman', serif; min-height: 100vh;
+         background: radial-gradient(ellipse at top, #1a1f4a 0%, #0a0c20 55%, #05060f 100%);
+         display: flex; flex-direction: column; align-items: center; }
+  h1 { margin: 18px 0 6px; font-size: 30px; color: #ffd98a; letter-spacing: 2px; text-shadow: 0 2px 12px rgba(255,170,80,.35); }
+  .card { background: rgba(23,23,42,.9); border: 1px solid #3b3660; border-radius: 12px; padding: 16px; margin: 8px; }
+  input { background: #0e0e1a; color: #f4e7cf; border: 1px solid #4a4470; border-radius: 8px; padding: 8px 10px; font-size: 15px; font-family: inherit; }
+  button { background: #ffb347; color: #241a10; border: 0; border-radius: 8px; padding: 9px 14px; font-weight: 700; cursor: pointer; font-family: inherit; }
+  button:disabled { opacity: .4; cursor: default; }
+  button.alt { background: #3b3660; color: #f4e7cf; }
+  #lobby { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; max-width: 900px; }
+  #game { display: none; flex-direction: column; align-items: center; }
+  #wrap { position: relative; }
+  canvas { background: #07060f; border-radius: 10px; max-width: 100%; height: auto;
+           border: 3px solid #c9a24a; box-shadow: 0 24px 60px rgba(0,0,0,.65); }
+  #hud { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin: 12px; font-size: 14px; }
+  .pill { background: rgba(23,23,42,.9); border: 1px solid #3b3660; border-radius: 999px; padding: 5px 14px; }
+  #banner { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); background: rgba(10,8,25,.8);
+            padding: 8px 16px; border-radius: 8px; border: 1px solid #c9a24a; display: none; color: #ffd98a; font-weight: 700; white-space: nowrap; }
+  #over { position: absolute; inset: 0; background: rgba(5,4,15,.72); display: none; flex-direction: column;
+          align-items: center; justify-content: center; gap: 10px; border-radius: 10px; }
+  #toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: #ef476f; color: #fff;
+           padding: 8px 14px; border-radius: 8px; display: none; z-index: 5; }
+  #log { font-size: 13px; color: #b9b0d6; max-height: 96px; overflow: auto; width: min(832px, 100%); }
+  .muted { color: #9a93b8; font-size: 13px; }
+  .stack > * + * { margin-top: 8px; }
+</style>
+</head>
+<body>
+<h1>The Grand Hide</h1>
+
+<div id="lobby">
+  <div class="card" style="min-width:260px">
+    <div id="authOut" style="display:none">
+      <div>Login: <b id="who" style="color:#ffd98a"></b></div>
+      <button id="logout" class="alt" style="margin-top:8px">Logout</button>
+    </div>
+    <div id="authIn">
+      <div class="muted" style="margin-bottom:8px">Level 1-3 login chara khelte paren. Level 4 theke account lagbe.</div>
+      <input id="user" placeholder="Username (3-12)" maxlength="12" autocomplete="username">
+      <input id="pass" type="password" placeholder="Password (6+)" maxlength="40" autocomplete="current-password" style="margin-top:6px">
+      <div style="margin-top:8px">
+        <button id="login">Login</button>
+        <button id="signup" class="alt">Signup</button>
+      </div>
+    </div>
+    <div class="muted" id="authMsg" style="margin-top:6px"></div>
+  </div>
+
+  <div class="card" style="min-width:260px">
+    <input id="name" placeholder="Tomar naam" maxlength="12">
+    <div style="margin-top:10px"><button id="create">Room toiri koro</button></div>
+    <div style="margin-top:12px">
+      <input id="code" placeholder="Room code" maxlength="4" style="text-transform:uppercase;width:140px">
+      <button id="join" class="alt">Join</button>
+    </div>
+  </div>
+
+  <div class="card" id="lobbyInfo" style="display:none;min-width:260px">
+    <div>Room code: <b id="roomCode" style="font-size:22px;color:#ffd98a;letter-spacing:3px"></b></div>
+    <div class="muted" style="margin:6px 0;word-break:break-all">Link share koro: <span id="link"></span></div>
+    <div>Next level: <b id="lvl"></b></div>
+    <div id="players" style="margin:8px 0"></div>
+    <button id="start" disabled>Round shuru koro</button>
+    <div class="muted" id="lobbyMsg" style="margin-top:8px"></div>
+  </div>
+</div>
+
+<div id="game">
+  <div id="hud">
+    <span class="pill" id="roleP">Role: -</span>
+    <span class="pill" id="levelP">Level: -</span>
+    <span class="pill" id="lootP">Loot: -</span>
+    <span class="pill" id="scoreP">Score: 0 - 0</span>
+  </div>
+  <div id="wrap">
+    <canvas id="c" width="832" height="480"></canvas>
+    <div id="banner"></div>
+    <div id="over">
+      <div id="overText" style="font-size:26px;font-weight:700;color:#ffd98a"></div>
+      <div class="muted" id="overReason"></div>
+      <button id="next" style="display:none">Next round</button>
+    </div>
+  </div>
+  <div class="muted" style="margin:8px;text-align:center">
+    WASD / Arrow = move · E = hide / chepe dhoro (seeker) · Lift-e dariye E = upore, Q = niche · Stairs = gap diye jao · Thief: sob treasure niye EXIT gate diye palao
+  </div>
+  <div id="log"></div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+// ============ constants ============
+const TILE = 32, VW = 832, VH = 480, CH = 7, W = 26;     // CH = rows per floor (6 floor + 1 ceiling/stairs row)
+const ROOMS = [[1, 7], [9, 15], [17, 24]];                // room x-ranges
+const LAMP_X = [4, 12, 20];                               // ceiling lamps per floor
+const COATS = ['#1f8a70', '#e09f3e', '#5f3d9b', '#2f6fb0', '#3d8b40', '#7a5c3a'];
+
+// ============ helpers ============
+const $ = id => document.getElementById(id);
+const canvas = $('c');
+canvas.width = VW; canvas.height = VH;
+const ctx = canvas.getContext('2d');
+const lantern = document.createElement('canvas');
+lantern.width = VW; lantern.height = VH;
+const lctx = lantern.getContext('2d');
+
+const keys = new Set();
+let ws = null, map = null, mapF = 0, mapTotal = 0;
+let state = null, myId = null;
+let tChests = [], gates = [], takenSet = new Set();
+let footprints = [];
+let chunks = new Map();
+let camY = 0, camInit = false;
+let token = localStorage.getItem('gh_token');
+let account = localStorage.getItem('gh_user');
+
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const hash = s => { let h = 0; for (const ch of String(s)) h = (Math.imul(h, 31) + ch.charCodeAt(0)) | 0; return Math.abs(h); };
+const prng = (x, y) => { let n = Math.imul(x, 374761393) ^ Math.imul(y, 668265263); n = Math.imul(n ^ (n >>> 13), 1274126177); return ((n ^ (n >>> 16)) >>> 0) / 4294967295; };
+const rr = (g, x, y, w, h, r) => { g.beginPath(); g.roundRect(x, y, w, h, r); };
+const dust = Array.from({ length: 50 }, (_, i) => ({ x: prng(i, 1) * VW, y: prng(i, 2) * VH, s: 0.4 + prng(i, 3) }));
+
+function toast(text) {
+  const el = $('toast');
+  el.textContent = text; el.style.display = 'block';
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => el.style.display = 'none', 2800);
+}
+function showBanner(text) {
+  const b = $('banner');
+  b.textContent = text; b.style.display = 'block';
+  clearTimeout(showBanner.t);
+  showBanner.t = setTimeout(() => b.style.display = 'none', 3000);
+}
+function addLog(text) {
+  const d = document.createElement('div');
+  d.textContent = new Date().toLocaleTimeString() + ' · ' + text;
+  const log = $('log');
+  log.prepend(d);
+  while (log.children.length > 30) log.lastChild.remove();
+}
+
+// ============ networking ============
+function connect() {
+  return new Promise((resolve, reject) => {
+    ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host);
+    ws.onopen = resolve;
+    ws.onerror = () => reject(new Error('ws'));
+    ws.onclose = () => toast('Connection kat gelo. Page refresh koro.');
+    ws.onmessage = e => handle(JSON.parse(e.data));
+  });
+}
+async function ensureWs() {
+  if (ws && ws.readyState === 1) return;
+  try { await connect(); } catch { toast('Server-e connect kora gelo na'); throw new Error('no ws'); }
+}
+const send = o => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); };
+
+function setMap(m) {
+  map = m.rows; mapF = m.F; mapTotal = m.total;
+  tChests = []; gates = [];
+  for (let y = 0; y < map.length; y++) for (let x = 0; x < W; x++) {
+    const ch = map[y][x];
+    if (ch === 'T') tChests.push({ x, y, key: x + ',' + y });
+    else if (ch === 'X' || ch === 'D') gates.push({ x, y, kind: ch });
+  }
+  chunks.clear();
+  camInit = false;
+}
+
+function handle(m) {
+  if (m.type === 'joined') {
+    myId = m.id;
+    $('roomCode').textContent = m.code;
+    $('link').textContent = location.origin + '/?room=' + m.code;
+    $('lobbyInfo').style.display = 'block';
+    if (token && !m.account) {
+      token = null; account = null;
+      localStorage.removeItem('gh_token'); localStorage.removeItem('gh_user');
+      refreshAuthUI();
+      toast('Login session shesh. Abar login koro.');
+    }
+  } else if (m.type === 'map') {
+    setMap(m);
+  } else if (m.type === 'state') {
+    state = m;
+    takenSet = new Set(m.takenKeys);
+    updateUI();
+  } else if (m.type === 'hint') {
+    showBanner('🔊 ' + m.text);
+    addLog('Shabda: ' + m.text);
+  } else if (m.type === 'footprint') {
+    footprints.push({ x: m.x, y: m.y, until: performance.now() + m.ttl * 1000 });
+    addLog('Ekta footprint dekha gelo');
+  } else if (m.type === 'error') {
+    toast(m.text);
+  }
+}
+
+function updateUI() {
+  const s = state;
+  if (s.phase === 'lobby') {
+    $('game').style.display = 'none';
+    $('lobby').style.display = 'flex';
+    $('lobbyInfo').style.display = 'block';
+    $('lvl').textContent = s.level + (s.level > 3 ? ' (login lagbe)' : ' (guest-o khelte parben)');
+    $('players').innerHTML = s.players.map(p => '• ' + esc(p.name) + (p.account ? ' ✓' : '') + (p.self ? ' (tumi)' : '')).join('<br>');
+    $('start').style.display = s.isHost ? 'inline-block' : 'none';
+    $('start').disabled = !(s.isHost && s.players.length >= 2);
+    $('lobbyMsg').textContent = s.isHost
+      ? (s.players.length >= 2 ? 'Sob ready hole round shuru koro' : 'Kom-pokkhe 2 jon lagbe')
+      : 'Host round shuru korar opekkhay...';
+    return;
+  }
+
+  $('lobby').style.display = 'none';
+  $('game').style.display = 'flex';
+  const me = s.players.find(p => p.self);
+  $('roleP').textContent = 'Role: ' + (s.myRole === 'thief' ? 'THIEF' : s.myRole === 'seeker' ? 'SEEKER' : '-');
+  $('levelP').textContent = `Level ${s.level} · ${s.level + 1} floor`;
+  $('lootP').textContent = s.myRole === 'thief'
+    ? `Loot: ${me ? me.loot : 0} / ${s.total}`
+    : `Treasure: ${s.total}`;
+  $('scoreP').textContent = `Score: Thief ${s.roundWins.thief} - Seekers ${s.roundWins.seekers}`;
+
+  const over = s.phase === 'ended';
+  $('over').style.display = over ? 'flex' : 'none';
+  if (over) {
+    $('overText').textContent = s.winner === 'thief' ? 'Thief jitlo!' : 'Seekers jitlo!';
+    $('overReason').textContent = s.reason;
+    $('next').style.display = s.isHost ? 'inline-block' : 'none';
+    $('next').textContent = s.gameComplete ? 'Abar shuru (Level 1)' : 'Next round';
+  }
+}
+
+// ============ accounts ============
+function refreshAuthUI() {
+  $('authIn').style.display = account ? 'none' : 'block';
+  $('authOut').style.display = account ? 'block' : 'none';
+  $('who').textContent = account || '';
+  if (account) $('name').value = account;
+}
+async function authCall(kind) {
+  $('authMsg').textContent = '';
+  const body = { username: $('user').value.trim(), password: $('pass').value };
+  let r, d;
+  try {
+    r = await fetch('/api/' + kind, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    d = await r.json().catch(() => ({}));
+  } catch { $('authMsg').textContent = 'Server-e connect hoy nai'; return; }
+  if (!r.ok) { $('authMsg').textContent = d.error || 'Problem holo'; return; }
+  token = d.token; account = d.username;
+  localStorage.setItem('gh_token', token);
+  localStorage.setItem('gh_user', account);
+  $('pass').value = '';
+  refreshAuthUI();
+}
+$('login').onclick = () => authCall('login');
+$('signup').onclick = () => authCall('signup');
+$('logout').onclick = () => {
+  token = null; account = null;
+  localStorage.removeItem('gh_token'); localStorage.removeItem('gh_user');
+  refreshAuthUI();
+};
+
+// ============ controls ============
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  const k = e.key.toLowerCase();
+  if (['w', 'a', 's', 'd', 'e', 'q', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) e.preventDefault();
+  keys.add(k);
+});
+addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
+addEventListener('blur', () => keys.clear());
+
+setInterval(() => {
+  let dx = 0, dy = 0;
+  if (keys.has('w') || keys.has('arrowup')) dy -= 1;
+  if (keys.has('s') || keys.has('arrowdown')) dy += 1;
+  if (keys.has('a') || keys.has('arrowleft')) dx -= 1;
+  if (keys.has('d') || keys.has('arrowright')) dx += 1;
+  send({ type: 'input', dx, dy, act: keys.has('e'), dn: keys.has('q') });
+}, 50);
+
+const myName = () => account || $('name').value.trim();
+$('create').onclick = async () => { await ensureWs(); send({ type: 'create', name: myName(), token }); };
+$('join').onclick = async () => { await ensureWs(); send({ type: 'join', name: myName(), token, code: $('code').value.trim() }); };
+$('start').onclick = () => send({ type: 'start' });
+$('next').onclick = () => send({ type: 'start' });
+
+const params = new URLSearchParams(location.search);
+if (params.get('room')) $('code').value = params.get('room').toUpperCase();
+refreshAuthUI();
+
+// ============ drawing primitives ============
+function diamond(g, cx, cy, r) {
+  g.beginPath(); g.moveTo(cx, cy - r); g.lineTo(cx + r, cy); g.lineTo(cx, cy + r); g.lineTo(cx - r, cy); g.closePath(); g.fill();
+}
+
+function drawWall(g, x, y, px, py, fi, R) {
+  if (x === 0 || x === W - 1 || y === 0 || y === R - 1) {
+    // exterior stone facade
+    g.fillStyle = '#1d1840'; g.fillRect(px, py, TILE, TILE);
+    g.fillStyle = 'rgba(255,255,255,0.05)';
+    g.fillRect(px, py + (x % 2 ? 0 : 15), TILE, 1);
+    g.fillRect(px + (y % 2 ? 0 : 15), py, 1, TILE);
+    return;
+  }
+  if (y % CH === 0) {
+    // ceiling slab between floors, gold trim underneath
+    g.fillStyle = '#2b1b10'; g.fillRect(px, py, TILE, TILE);
+    g.fillStyle = '#c9a24a'; g.fillRect(px, py + TILE - 3, TILE, 2);
+    return;
+  }
+  // interior wallpaper: plum on even floors, emerald on odd floors
+  g.fillStyle = fi % 2 === 0 ? '#3b1f4a' : '#173d36';
+  g.fillRect(px, py, TILE, TILE);
+  g.fillStyle = 'rgba(201,162,74,0.16)';
+  g.fillRect(px + 3, py, 1, TILE); g.fillRect(px + 16, py, 1, TILE);
+  const sh = g.createLinearGradient(0, py, 0, py + TILE);
+  sh.addColorStop(0, 'rgba(0,0,0,0)'); sh.addColorStop(1, 'rgba(0,0,0,0.28)');
+  g.fillStyle = sh; g.fillRect(px, py, TILE, TILE);
+}
+
+function drawFloor(g, x, y, px, py, fi) {
+  if (fi === 0) {
+    // ground lobby: cream/tan marble checker
+    g.fillStyle = (x + y) % 2 ? '#efe6d0' : '#cbbd9c';
+    g.fillRect(px, py, TILE, TILE);
+    g.fillStyle = 'rgba(0,0,0,0.08)'; g.fillRect(px, py + TILE - 1, TILE, 1); g.fillRect(px + TILE - 1, py, 1, TILE);
+    return;
+  }
+  g.fillStyle = fi % 2 === 0 ? '#4d1d3e' : '#1d4f4a';
+  g.fillRect(px, py, TILE, TILE);
+  g.fillStyle = `rgba(255,220,160,${prng(x, y) * 0.08})`; g.fillRect(px, py, TILE, TILE);
+  g.fillStyle = 'rgba(201,162,74,0.16)'; diamond(g, px + 16, py + 16, 5);
+}
+
+function drawLift(g, px, py) {
+  g.fillStyle = '#2a2d3a'; g.fillRect(px, py, TILE, TILE);
+  const m = g.createLinearGradient(px, py, px + TILE, py);
+  m.addColorStop(0, '#8e96a8'); m.addColorStop(1, '#4a5063');
+  g.fillStyle = m; g.fillRect(px + 2, py + 2, TILE - 4, TILE - 4);
+  g.fillStyle = '#1b1e28'; g.fillRect(px + TILE / 2 - 0.5, py + 2, 1, TILE - 4);
+  g.fillStyle = '#ffd166'; g.fillRect(px + 4, py + 4, 3, 2); g.fillRect(px + TILE - 7, py + 4, 3, 2);
+}
+
+function drawStairs(g, px, py) {
+  g.fillStyle = '#7a4a2a'; g.fillRect(px, py, TILE, TILE);
+  g.fillStyle = '#3a2312'; g.fillRect(px, py + 10, TILE, 1); g.fillRect(px, py + 20, TILE, 1);
+  g.fillStyle = '#c9a24a'; g.fillRect(px, py, 2, TILE); g.fillRect(px + TILE - 2, py, 2, TILE);
+}
+
+function drawDoor(g, px, py, label, glow) {
+  g.fillStyle = '#0f4d3d'; g.fillRect(px, py, TILE, TILE);
+  g.fillStyle = glow; g.fillRect(px + 3, py + 4, TILE - 7, TILE - 8);
+  g.fillStyle = '#1a0d08'; g.font = 'bold 7px Georgia, serif'; g.textAlign = 'center';
+  g.fillText(label, px + TILE / 2 - 2, py + TILE / 2 + 2);
+}
+
+function drawWardrobe(g, px, py) {
+  const gr = g.createLinearGradient(px, py, px + TILE, py);
+  gr.addColorStop(0, '#7a4a2a'); gr.addColorStop(1, '#4e2c18');
+  g.fillStyle = gr; g.fillRect(px + 3, py + 1, 26, 30);
+  g.fillStyle = '#2e170b'; g.fillRect(px + 15, py + 2, 2, 28);
+  g.fillStyle = '#e0b25a'; g.fillRect(px + 12, py + 14, 2, 4); g.fillRect(px + 18, py + 14, 2, 4);
+  g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(px + 3, py + 31, 26, 2);
+}
+
+function drawBed(g, px, py) {
+  g.fillStyle = '#5b3a22'; g.fillRect(px + 1, py + 4, 30, 24);
+  g.fillStyle = '#7c4f2c'; g.fillRect(px + 1, py + 2, 30, 4);
+  const bl = g.createLinearGradient(0, py + 8, 0, py + 28);
+  bl.addColorStop(0, '#3d6fb6'); bl.addColorStop(1, '#25497a');
+  g.fillStyle = bl; g.fillRect(px + 8, py + 8, 23, 20);
+  g.fillStyle = 'rgba(255,255,255,0.12)'; g.fillRect(px + 8, py + 13, 23, 1); g.fillRect(px + 8, py + 20, 23, 1);
+  g.fillStyle = '#f5f0e6'; rr(g, px + 3, py + 5, 9, 7, 3); g.fill();
+}
+
+function drawPiano(g, px, py) {
+  const pg = g.createLinearGradient(px, py, px, py + TILE);
+  pg.addColorStop(0, '#2a2420'); pg.addColorStop(1, '#0c0908');
+  g.fillStyle = pg; g.fillRect(px + 2, py + 6, 28, 22);
+  g.fillStyle = 'rgba(255,255,255,0.12)'; g.fillRect(px + 3, py + 7, 26, 2);
+  g.fillStyle = '#f4f1ea'; g.fillRect(px + 4, py + 21, 24, 5);
+  g.fillStyle = '#111';
+  for (let i = 0; i < 7; i++) if (i !== 2 && i !== 6) g.fillRect(px + 6 + i * 3.2, py + 21, 2, 3);
+}
+
+function drawRug(g, x, y, w, h, main, trim) {
+  const px = x * TILE, py = y * TILE, pw = w * TILE, ph = h * TILE;
+  g.fillStyle = 'rgba(0,0,0,0.25)'; rr(g, px + 3, py + 5, pw - 4, ph - 2, 4); g.fill();
+  g.fillStyle = trim; rr(g, px + 2, py + 2, pw - 4, ph - 4, 4); g.fill();
+  g.fillStyle = main; rr(g, px + 5, py + 5, pw - 10, ph - 10, 3); g.fill();
+  g.fillStyle = 'rgba(201,162,74,0.35)';
+  for (let i = 14; i < pw - 12; i += 20) for (let j = 12; j < ph - 8; j += 20) diamond(g, px + i, py + j, 4);
+}
+
+function drawSofa(g, x, y, w, c) {
+  const px = x * TILE, py = y * TILE, pw = w * TILE;
+  g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(px + 2, py + TILE - 3, pw - 4, 3);
+  g.fillStyle = c; rr(g, px + 2, py + 6, pw - 4, 11, 4); g.fill();
+  g.fillStyle = c; rr(g, px + 2, py + 14, pw - 4, 11, 3); g.fill();
+  g.fillStyle = 'rgba(255,255,255,0.14)'; g.fillRect(px + 4, py + 15, pw - 8, 2);
+  g.fillStyle = 'rgba(0,0,0,0.25)'; for (let i = 1; i < w; i++) g.fillRect(px + i * TILE, py + 14, 1, 11);
+  g.fillStyle = '#2a1414'; g.fillRect(px + 2, py + 24, 3, 4); g.fillRect(px + pw - 5, py + 24, 3, 4);
+}
+
+function drawPlant(g, x, y) {
+  const px = x * TILE, py = y * TILE;
+  g.fillStyle = '#8a4a2a';
+  g.beginPath(); g.moveTo(px + 10, py + 20); g.lineTo(px + 22, py + 20); g.lineTo(px + 20, py + 30); g.lineTo(px + 12, py + 30); g.closePath(); g.fill();
+  const leaves = [[-7, -6, '#2f7d4f'], [7, -6, '#2f7d4f'], [0, -11, '#3f9d63'], [-4, -3, '#3f9d63'], [4, -3, '#2a6b44']];
+  for (const [dx, dy, c] of leaves) {
+    g.fillStyle = c; g.beginPath(); g.ellipse(px + 16 + dx, py + 14 + dy, 3.5, 7, dx * 0.07, 0, Math.PI * 2); g.fill();
+  }
+}
+
+function drawLampStand(g, x, y) {
+  const px = x * TILE, py = y * TILE;
+  g.fillStyle = '#c9a24a'; g.fillRect(px + 15, py + 9, 2, 21);
+  g.beginPath(); g.ellipse(px + 16, py + 30, 6, 2, 0, 0, Math.PI * 2); g.fill();
+  const sh = g.createLinearGradient(px + 8, py, px + 24, py + 10);
+  sh.addColorStop(0, '#ffe8a8'); sh.addColorStop(1, '#e0a040');
+  g.fillStyle = sh; g.beginPath(); g.moveTo(px + 9, py + 10); g.lineTo(px + 23, py + 10); g.lineTo(px + 20, py + 2); g.lineTo(px + 12, py + 2); g.closePath(); g.fill();
+}
+
+function drawBookshelf(g, x, y, w) {
+  const px = x * TILE, py = y * TILE, pw = w * TILE;
+  g.fillStyle = '#5a3420'; g.fillRect(px + 1, py + 1, pw - 2, TILE - 2);
+  g.fillStyle = '#3a2212'; g.fillRect(px + 1, py + 11, pw - 2, 1); g.fillRect(px + 1, py + 22, pw - 2, 1);
+  const cols = ['#b23a48', '#2a6f97', '#e9c46a', '#2a9d8f', '#8e7dbe', '#f4a261'];
+  for (const y0 of [3, 14]) for (let i = 4; i < pw - 5; i += 5) {
+    g.fillStyle = cols[(i * 7 + y0) % cols.length]; g.fillRect(px + i, py + y0, 3, 7);
+  }
+}
+
+function drawBar(g, x, y, w) {
+  const px = x * TILE, py = y * TILE, pw = w * TILE;
+  g.fillStyle = '#4b2a1a'; g.fillRect(px, py + 8, pw, 24);
+  g.fillStyle = '#8a5a2b'; g.fillRect(px - 1, py + 6, pw + 2, 4);
+  g.fillStyle = '#c9a24a'; g.fillRect(px, py + 15, pw, 1);
+  const bottles = ['#2e8b57', '#8b0000', '#d4a017', '#3a0ca3', '#0b6e4f'];
+  for (let i = 0; i < w * 3; i++) {
+    const bx = px + 6 + i * 10;
+    if (bx > px + pw - 8) break;
+    g.fillStyle = bottles[i % bottles.length]; g.fillRect(bx, py - 1, 5, 9);
+    g.fillStyle = 'rgba(255,255,255,0.35)'; g.fillRect(bx + 1, py, 1, 6);
+  }
+}
+
+function drawStools(g, x, y, count) {
+  for (let i = 0; i < count; i++) {
+    const px = (x + i) * TILE, py = y * TILE;
+    g.fillStyle = '#2a1a12'; g.fillRect(px + 15, py + 22, 2, 9);
+    g.fillStyle = '#9b2c3a'; g.beginPath(); g.arc(px + 16, py + 20, 6, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#c9a24a'; g.lineWidth = 1; g.beginPath(); g.arc(px + 16, py + 20, 6, 0, Math.PI * 2); g.stroke();
+  }
+}
+
+function drawReception(g, x, y, w) {
+  const px = x * TILE, py = y * TILE, pw = w * TILE;
+  g.fillStyle = '#2a1d14'; g.fillRect(px + 2, py + 14, pw - 4, 18);
+  g.fillStyle = '#e9e2d0'; g.fillRect(px, py + 8, pw, 6);
+  g.fillStyle = '#c9a24a'; g.fillRect(px + 2, py + 16, pw - 4, 1);
+  g.beginPath(); g.arc(px + 10, py + 6, 2.5, 0, Math.PI * 2); g.fillStyle = '#e0b25a'; g.fill();
+}
+
+function drawWindow(g, x, y, w) {
+  const px = x * TILE, py = y * TILE, pw = w * TILE;
+  const sky = g.createLinearGradient(0, py, 0, py + TILE);
+  sky.addColorStop(0, '#0b1236'); sky.addColorStop(1, '#2a3d8a');
+  g.fillStyle = sky; g.fillRect(px + 4, py + 3, pw - 8, TILE - 3);
+  g.fillStyle = '#fff8e0';
+  for (let i = 0; i < w * 3; i++) g.fillRect(px + 8 + prng(x + i, y) * (pw - 16), py + 6 + prng(i, y + 3) * 16, 1, 1);
+  g.fillStyle = '#fff3c4'; g.beginPath(); g.arc(px + pw - 14, py + 10, 4, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#c9a24a'; g.fillRect(px + 4, py + 3, pw - 8, 2); g.fillRect(px + pw / 2 - 1, py + 3, 2, TILE - 3);
+  g.fillStyle = '#7a1f3d'; g.fillRect(px + 1, py + 2, 4, TILE - 2); g.fillRect(px + pw - 5, py + 2, 4, TILE - 2);
+}
+
+function drawChandelier(g, x, y) {
+  const cx = x * TILE + 16, cy = y * TILE + 8;
+  g.strokeStyle = '#c9a24a'; g.lineWidth = 2;
+  g.beginPath(); g.ellipse(cx, cy, 14, 5, 0, 0, Math.PI * 2); g.stroke();
+  g.fillStyle = '#fff1c1';
+  for (let i = -2; i <= 2; i++) g.fillRect(cx + i * 6 - 1, cy - 6, 2, 5);
+  g.fillStyle = '#ffcc66';
+  for (let i = -2; i <= 2; i++) { g.beginPath(); g.arc(cx + i * 6, cy - 7, 1.4, 0, Math.PI * 2); g.fill(); }
+}
+
+function drawPainting(g, x, y, sky1, sky2) {
+  const px = x * TILE, py = y * TILE;
+  g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(px + 4, py + 5, 28, 26);
+  g.fillStyle = '#c9a24a'; g.fillRect(px + 2, py + 3, 28, 26);
+  const sk = g.createLinearGradient(0, py + 5, 0, py + 27);
+  sk.addColorStop(0, sky1); sk.addColorStop(1, sky2);
+  g.fillStyle = sk; g.fillRect(px + 4, py + 5, 24, 22);
+  g.fillStyle = '#1b2a3f';
+  g.beginPath(); g.moveTo(px + 4, py + 27); g.lineTo(px + 12, py + 14); g.lineTo(px + 18, py + 22);
+  g.lineTo(px + 23, py + 12); g.lineTo(px + 28, py + 27); g.closePath(); g.fill();
+  g.fillStyle = '#ffe9a8'; g.beginPath(); g.arc(px + 21, py + 10, 2.5, 0, Math.PI * 2); g.fill();
+}
+
+function drawClockFace(g, x, y) {
+  const cx = x * TILE + 16, cy = y * TILE + 16;
+  g.fillStyle = 'rgba(0,0,0,0.3)'; g.beginPath(); g.arc(cx + 1, cy + 2, 11, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#c9a24a'; g.beginPath(); g.arc(cx, cy, 11, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#f4e7cf'; g.beginPath(); g.arc(cx, cy, 8.6, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#2a1d14';
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    g.fillRect(cx + Math.cos(a) * 6.8 - 0.5, cy + Math.sin(a) * 6.8 - 0.5, 1, 1);
+  }
+}
+
+function drawFireplace(g, x, y) {
+  const px = x * TILE, py = y * TILE;
+  g.fillStyle = '#4a3f40'; g.fillRect(px + 1, py + 9, 30, 23);
+  g.fillStyle = '#6b4a2a'; g.fillRect(px, py + 4, 32, 5);
+  g.fillStyle = '#1a0d08'; g.fillRect(px + 6, py + 15, 20, 16);
+  g.fillStyle = '#3a1f0e'; g.fillRect(px + 9, py + 28, 6, 2); g.fillRect(px + 17, py + 28, 6, 2);
+}
+
+function drawCandle(g, x, y) {
+  const px = x * TILE, py = y * TILE;
+  g.fillStyle = '#f4e7cf'; g.fillRect(px + 14, py + 10, 4, 12);
+  g.fillStyle = '#c9a24a'; g.fillRect(px + 11, py + 21, 10, 3);
+}
+
+// ============ procedural floor decor (tile coords, local to a chunk) ============
+function decorRoom(g, fi, seed, ri) {
+  const [a, b] = ROOMS[ri], top = 1;
+  if (fi === 0) {
+    if (ri === 0) { drawReception(g, a + 1, top + 4, 4); drawPlant(g, b - 1, top + 4); drawPainting(g, a + 2, top, '#24345c', '#e0813a'); }
+    else if (ri === 1) { drawBar(g, a, top + 3, 5); drawStools(g, a + 1, top + 4, 4); drawChandelier(g, 12, top); }
+    else { drawBookshelf(g, a, top + 3, 2); drawLampStand(g, b, top + 3); drawPlant(g, a + 4, top + 4); }
+    return;
+  }
+  const v = Math.floor(prng(seed, 9) * 5);
+  if (v === 0) { drawWindow(g, a + 1, top, 3); drawSofa(g, a + 1, top + 4, 3, '#7a2e2e'); drawLampStand(g, b, top + 3); }
+  else if (v === 1) { drawBookshelf(g, a, top, 2); drawRug(g, a + 2, top + 3, 4, 2, '#2c4a7a', '#c9a24a'); drawPlant(g, b, top + 4); }
+  else if (v === 2) { drawPainting(g, a + 2, top, '#1c4a5c', '#f2b84b'); drawClockFace(g, b, top + 2); drawSofa(g, a + 1, top + 4, 3, '#2c4a7a'); }
+  else if (v === 3) { drawFireplace(g, a + 1, top + 3); drawCandle(g, b, top + 4); drawPlant(g, a, top + 4); }
+  else { drawWindow(g, a + 1, top, 3); drawPlant(g, a, top + 4); drawRug(g, a + 2, top + 3, 4, 2, '#7a1f3d', '#c9a24a'); }
+}
+
+// one chunk = one floor: row 0 is the ceiling/stairs row, rows 1-6 are the floor
+function buildChunk(c) {
+  const R = map.length, y0 = c * CH, rows = Math.min(CH, R - y0);
+  const fi = mapF - 1 - c;                    // floor index, 0 = ground; -1 = bottom wall
+  const cv = document.createElement('canvas');
+  cv.width = W * TILE; cv.height = rows * TILE;
+  const g = cv.getContext('2d');
+  for (let r = 0; r < rows; r++) for (let x = 0; x < W; x++) {
+    const y = y0 + r, ch = map[y][x], px = x * TILE, py = r * TILE;
+    if (ch === '#') drawWall(g, x, y, px, py, fi, R);
+    else if (ch === 'S') drawStairs(g, px, py);
+    else if (ch === 'L') { drawFloor(g, x, y, px, py, fi); drawLift(g, px, py); }
+    else drawFloor(g, x, y, px, py, fi);
+  }
+  if (fi >= 0) for (let ri = 0; ri < 3; ri++) decorRoom(g, fi, c * 3 + ri, ri);
+  for (let r = 0; r < rows; r++) for (let x = 0; x < W; x++) {
+    const ch = map[y0 + r][x], px = x * TILE, py = r * TILE;
+    if (ch === 'W') drawWardrobe(g, px, py);
+    else if (ch === 'B') drawBed(g, px, py);
+    else if (ch === 'P') drawPiano(g, px, py);
+    else if (ch === 'X') drawDoor(g, px, py, 'EXIT', '#06d6a0');
+    else if (ch === 'D') drawDoor(g, px, py, 'IN', '#f4a261');
+  }
+  return cv;
+}
+
+function getChunk(c) {
+  if (!chunks.has(c)) {
+    if (chunks.size > 12) chunks.clear();
+    chunks.set(c, buildChunk(c));
+  }
+  return chunks.get(c);
+}
+
+// ============ dynamic drawing ============
+function drawPrint(g, x, y, a, flip) {
+  g.fillStyle = `rgba(45,25,10,${a})`;
+  g.beginPath(); g.ellipse(x, y, 3.2, 5.2, flip ? 0.15 : -0.15, 0, Math.PI * 2); g.fill();
+  g.beginPath(); g.ellipse(x, y + 5, 2.2, 2.2, 0, 0, Math.PI * 2); g.fill();
+}
+
+function drawChest(g, px, py, now) {
+  const pulse = 0.5 + 0.5 * Math.sin(now / 330);
+  const cx = px + 16, cy = py + 18;
+  g.fillStyle = `rgba(255,209,102,${(0.18 + 0.14 * pulse).toFixed(2)})`;
+  g.beginPath(); g.arc(cx, cy, 15, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#5a2f14'; rr(g, px + 5, py + 13, 22, 13, 2); g.fill();
+  g.fillStyle = '#7a4a2a'; rr(g, px + 5, py + 8, 22, 6, 3); g.fill();
+  g.fillStyle = '#ffd166'; g.fillRect(px + 5, py + 15, 22, 2); g.fillRect(px + 14, py + 13, 4, 7);
+  g.fillStyle = `rgba(255,255,255,${(0.4 + 0.5 * pulse).toFixed(2)})`;
+  g.fillRect(px + 9, py + 9, 2, 2); g.fillRect(px + 22, py + 11, 1.5, 1.5);
+}
+
+function drawPerson(g, p, now, sy) {
+  const px = p.x * TILE, py = sy;
+  const thiefLook = p.self && state.myRole === 'thief';
+  const coat = thiefLook ? '#b1122a' : COATS[hash(p.id) % COATS.length];
+  const t = now / 1000 + (hash(p.id) % 10);
+  const bob = Math.sin(t * 6) * 0.7;
+
+  g.save();
+  g.globalAlpha = p.caught ? 0.35 : (p.self && p.hidden ? 0.45 : 1);
+  g.fillStyle = 'rgba(0,0,0,0.4)'; g.beginPath(); g.ellipse(px, py + 13, 8, 3, 0, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#22243a';
+  g.fillRect(px - 4, py + 5, 3, 8 + bob); g.fillRect(px + 1, py + 5, 3, 8 - bob);
+  g.fillStyle = coat; rr(g, px - 6.5, py - 4 + bob * 0.3, 13, 13, 3); g.fill();
+  g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(px + 2, py - 3, 4.5, 11);
+  g.fillStyle = 'rgba(255,255,255,0.14)'; g.fillRect(px - 5, py - 3, 2, 9);
+  g.fillStyle = coat;
+  g.fillRect(px - 8, py - 2 + bob * 0.3, 2.6, 8); g.fillRect(px + 5.4, py - 2 - bob * 0.3, 2.6, 8);
+  g.fillStyle = '#f0c8a0'; g.beginPath(); g.arc(px, py - 8, 5.2, 0, Math.PI * 2); g.fill();
+  if (thiefLook) {
+    g.fillStyle = '#3d0710';
+    g.beginPath(); g.arc(px, py - 8, 6.5, Math.PI * 0.85, Math.PI * 2.15); g.lineTo(px + 4, py - 3); g.lineTo(px - 4, py - 3); g.closePath(); g.fill();
+    g.fillStyle = '#7a0c1c'; g.fillRect(px - 5, py - 1, 10, 2);
+  } else {
+    g.fillStyle = '#2a1b12';
+    g.beginPath(); g.arc(px, py - 9.5, 5.6, Math.PI, Math.PI * 2); g.closePath(); g.fill();
+  }
+  g.fillStyle = '#1b1020';
+  g.fillRect(px - 2.3, py - 8, 1.2, 1.5); g.fillRect(px + 1.1, py - 8, 1.2, 1.5);
+  if (p.self) { g.strokeStyle = '#ffd166'; g.lineWidth = 1.5; g.beginPath(); g.arc(px, py + 2, 15, 0, Math.PI * 2); g.stroke(); }
+  if (p.caught) {
+    g.strokeStyle = '#ef476f'; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(px - 5, py - 12); g.lineTo(px + 5, py - 2); g.moveTo(px + 5, py - 12); g.lineTo(px - 5, py - 2); g.stroke();
+  }
+  g.restore();
+}
+
+function drawLabels(g) {
+  g.textAlign = 'center';
+  for (const p of state.players) {
+    if (p.x == null) continue;
+    const px = p.x * TILE, py = p.y * TILE - camY;
+    if (py < -40 || py > VH + 40) continue;
+    if (p.self && state.searchT > 0) {
+      const frac = Math.min(1, state.searchT / 1.2);
+      g.beginPath(); g.arc(px, py + 2, 19, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
+      g.strokeStyle = '#ffd166'; g.lineWidth = 3; g.stroke();
+    }
+    const label = p.name + (p.self ? ' (tumi)' : '');
+    g.font = '600 11px Georgia, serif';
+    const w = g.measureText(label).width + 12;
+    g.fillStyle = 'rgba(10,8,25,0.72)'; rr(g, px - w / 2, py - 34, w, 15, 6); g.fill();
+    g.fillStyle = p.self ? '#ffd98a' : '#fff3d6';
+    g.fillText(label, px, py - 23);
+  }
+}
+
+// camera follows the player; clamped so it never shows outside the building
+function updateCamera(self) {
+  const H = map.length * TILE;
+  const target = self ? self.y * TILE - VH / 2 : H - VH;
+  const clamped = Math.max(0, Math.min(H - VH, target));
+  if (!camInit) { camY = clamped; camInit = true; }
+  else camY += (clamped - camY) * 0.2;
+}
+
+// darkness with lamp-shaped holes, then warm bloom on each lamp
+function drawLighting(now, c0, c1, self) {
+  lctx.globalCompositeOperation = 'source-over';
+  lctx.clearRect(0, 0, VW, VH);
+  lctx.fillStyle = 'rgba(7,5,22,0.7)'; lctx.fillRect(0, 0, VW, VH);
+  lctx.globalCompositeOperation = 'destination-out';
+  const lamps = [];
+  for (let c = c0; c <= c1; c++) {
+    if (mapF - 1 - c < 0) continue;
+    for (const lx of LAMP_X) {
+      const flick = 1 + 0.04 * Math.sin(now / 70 + lx + c);
+      lamps.push([lx * TILE, (c * CH + 2.5) * TILE - camY, 3.2 * TILE * flick]);
+    }
+  }
+  if (self) lamps.push([self.x * TILE, self.y * TILE - camY, 2.4 * TILE * (1 + 0.03 * Math.sin(now / 60))]);
+  for (const [cx, cy, r] of lamps) {
+    const gr = lctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+    gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(0.6, 'rgba(0,0,0,0.75)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    lctx.fillStyle = gr; lctx.beginPath(); lctx.arc(cx, cy, r, 0, Math.PI * 2); lctx.fill();
+  }
+  lctx.globalCompositeOperation = 'source-over';
+  ctx.drawImage(lantern, 0, 0);
+
+  ctx.globalCompositeOperation = 'lighter';
+  for (const [cx, cy, r] of lamps) {
+    const gr = ctx.createRadialGradient(cx, cy, 0, cx, cy, r * 0.8);
+    gr.addColorStop(0, 'rgba(255,170,80,0.26)'); gr.addColorStop(1, 'rgba(255,170,80,0)');
+    ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(cx, cy, r * 0.8, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalCompositeOperation = 'source-over';
+}
+
+function draw() {
+  requestAnimationFrame(draw);
+  ctx.fillStyle = '#07060f'; ctx.fillRect(0, 0, VW, VH);
+  if (!map) return;
+  const now = performance.now();
+  const self = state && state.players.find(p => p.self && p.x != null);
+  updateCamera(self);
+
+  const c0 = Math.max(0, Math.floor(camY / (CH * TILE)));
+  const c1 = Math.min(Math.ceil(map.length / CH) - 1, Math.floor((camY + VH) / (CH * TILE)));
+  for (let c = c0; c <= c1; c++) ctx.drawImage(getChunk(c), 0, c * CH * TILE - camY);
+
+  // exit / entry glow
+  ctx.globalCompositeOperation = 'lighter';
+  const pulse = 0.5 + 0.5 * Math.sin(now / 400);
+  for (const gt of gates) {
+    const sy = gt.y * TILE - camY;
+    if (sy < -TILE || sy > VH) continue;
+    ctx.fillStyle = gt.kind === 'X' ? `rgba(6,214,160,${0.15 + 0.12 * pulse})` : `rgba(244,162,97,${0.1 + 0.08 * pulse})`;
+    ctx.fillRect(gt.x * TILE, sy, TILE, TILE);
+  }
+  ctx.globalCompositeOperation = 'source-over';
+
+  // treasure chests (hidden once taken)
+  for (const t of tChests) {
+    if (takenSet.has(t.key)) continue;
+    const sy = t.y * TILE - camY;
+    if (sy < -TILE || sy > VH) continue;
+    drawChest(ctx, t.x * TILE, sy, now);
+  }
+
+  // footprints (fade over 8 s)
+  footprints = footprints.filter(f => f.until > now);
+  for (const f of footprints) {
+    const sy = f.y * TILE - camY;
+    if (sy < -TILE || sy > VH) continue;
+    const a = Math.min(1, (f.until - now) / 8000) * 0.7;
+    drawPrint(ctx, f.x * TILE - 4, sy, a, 0);
+    drawPrint(ctx, f.x * TILE + 4, sy + 9, a, 1);
+  }
+
+  if (state) for (const p of state.players) {
+    if (p.x == null) continue;
+    const sy = p.y * TILE - camY;
+    if (sy < -TILE * 2 || sy > VH + TILE * 2) continue;
+    drawPerson(ctx, p, now, sy);
+  }
+
+  drawLighting(now, c0, c1, self);
+
+  // dust motes
+  ctx.globalCompositeOperation = 'lighter';
+  for (const d of dust) {
+    const x = (d.x + 12 * Math.sin(now / 1500 + d.s * 6));
+    const y = ((d.y - (now / 60) * d.s) % VH + VH) % VH;
+    ctx.fillStyle = 'rgba(255,226,170,0.3)';
+    ctx.beginPath(); ctx.arc(x, y, 1.2, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalCompositeOperation = 'source-over';
+
+  // vignette
+  const vg = ctx.createRadialGradient(VW / 2, VH / 2, VH * 0.4, VW / 2, VH / 2, VW * 0.62);
+  vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.45)');
+  ctx.fillStyle = vg; ctx.fillRect(0, 0, VW, VH);
+
+  if (state) drawLabels(ctx);
+}
+requestAnimationFrame(draw);
+</script>
+</body>
+</html>

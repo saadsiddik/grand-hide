@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Grand Hide · Admin</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 20px; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; background: #0d0f1c; color: #e8e4f5; }
+  h1 { font-size: 22px; margin: 0 0 14px; color: #ffd98a; }
+  h2 { font-size: 16px; margin: 26px 0 8px; color: #ffd98a; }
+  input { background: #171a2e; color: #e8e4f5; border: 1px solid #33395e; border-radius: 6px; padding: 7px 9px; font-size: 14px; }
+  button { background: #ffb347; color: #241a10; border: 0; border-radius: 6px; padding: 6px 10px; font-weight: 600; cursor: pointer; font-size: 13px; }
+  button.alt { background: #33395e; color: #e8e4f5; }
+  button.danger { background: #ef476f; color: #fff; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .stats { display: flex; gap: 12px; flex-wrap: wrap; }
+  .stat { background: #171a2e; border: 1px solid #33395e; border-radius: 10px; padding: 10px 14px; min-width: 130px; }
+  .stat b { display: block; font-size: 22px; color: #ffd98a; }
+  .muted { color: #9a93b8; font-size: 13px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; background: #121528; border-radius: 8px; overflow: hidden; }
+  th, td { border-bottom: 1px solid #22263f; padding: 8px; text-align: left; vertical-align: middle; }
+  th { color: #9a93b8; font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .5px; }
+  .tag { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; background: #22263f; }
+  .tag.bad { background: #5a1a2a; color: #ffb3c1; }
+  .tag.ok { background: #14432f; color: #9ff0c8; }
+  #panel { display: none; }
+  #err { color: #ff8fa8; min-height: 18px; margin-top: 8px; }
+  .wrapTable { overflow-x: auto; }
+</style>
+</head>
+<body>
+<h1>The Grand Hide · Admin</h1>
+
+<div class="row">
+  <input id="key" type="password" placeholder="Admin key" autocomplete="off" style="width:240px">
+  <button id="connect">Connect</button>
+  <button id="refresh" class="alt" style="display:none">Refresh</button>
+  <span class="muted" id="status"></span>
+</div>
+<div id="err"></div>
+
+<div id="panel">
+  <h2>Overview</h2>
+  <div class="stats">
+    <div class="stat"><span class="muted">Users</span><b id="sUsers">0</b></div>
+    <div class="stat"><span class="muted">Banned</span><b id="sBanned">0</b></div>
+    <div class="stat"><span class="muted">Logged-in sessions</span><b id="sSessions">0</b></div>
+    <div class="stat"><span class="muted">Rooms</span><b id="sRooms">0</b></div>
+    <div class="stat"><span class="muted">Uptime</span><b id="sUptime">-</b></div>
+  </div>
+
+  <h2>Rooms</h2>
+  <div class="wrapTable"><table>
+    <thead><tr><th>Code</th><th>Phase</th><th>Level</th><th>Players</th><th>Actions</th></tr></thead>
+    <tbody id="rooms"></tbody>
+  </table></div>
+
+  <h2>Users</h2>
+  <div class="wrapTable"><table>
+    <thead><tr><th>Username</th><th>Status</th><th>Actions</th></tr></thead>
+    <tbody id="users"></tbody>
+  </table></div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+let KEY = sessionStorage.getItem('gh_admin') || '';
+let timer = null;
+
+async function api(path, body) {
+  const opts = { method: body ? 'POST' : 'GET', headers: { 'X-Admin-Key': KEY } };
+  if (body) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
+  const r = await fetch(path, opts);
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
+  return d;
+}
+
+function fmtUptime(s) {
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+  return `${h}h ${m}m`;
+}
+
+function render(stats, users) {
+  $('sUsers').textContent = stats.users;
+  $('sBanned').textContent = stats.banned;
+  $('sSessions').textContent = stats.sessions;
+  $('sRooms').textContent = stats.rooms.length;
+  $('sUptime').textContent = fmtUptime(stats.uptimeSec);
+
+  $('rooms').innerHTML = stats.rooms.length ? stats.rooms.map(r => `
+    <tr>
+      <td><b style="letter-spacing:2px;color:#ffd98a">${esc(r.code)}</b></td>
+      <td>${esc(r.phase)}</td>
+      <td>${r.level}</td>
+      <td>${r.players.map(p => esc(p.name) + (p.account ? ' <span class="tag ok">acc</span>' : ' <span class="tag">guest</span>')).join('<br>') || '<span class="muted">-</span>'}</td>
+      <td>
+        <div class="row">
+          <input type="number" min="1" max="100" value="${r.level}" id="lv-${esc(r.code)}" style="width:80px">
+          <button class="alt" data-act="level" data-code="${esc(r.code)}">Set level</button>
+          <button class="danger" data-act="close" data-code="${esc(r.code)}">Close room</button>
+        </div>
+      </td>
+    </tr>`).join('') : '<tr><td colspan="5" class="muted">Kono room nai</td></tr>';
+
+  $('users').innerHTML = users.length ? users.map(u => `
+    <tr>
+      <td>${esc(u.username)}</td>
+      <td>${u.banned ? '<span class="tag bad">banned</span>' : '<span class="tag ok">active</span>'}</td>
+      <td>
+        <div class="row">
+          <button class="alt" data-act="ban" data-user="${esc(u.username)}" data-banned="${!u.banned}">${u.banned ? 'Unban' : 'Ban'}</button>
+          <button class="alt" data-act="reset" data-user="${esc(u.username)}">Reset password</button>
+          <button class="danger" data-act="delete" data-user="${esc(u.username)}">Delete</button>
+        </div>
+      </td>
+    </tr>`).join('') : '<tr><td colspan="3" class="muted">Kono user nai</td></tr>';
+}
+
+async function load() {
+  try {
+    const [stats, users] = await Promise.all([api('/api/admin/stats'), api('/api/admin/users')]);
+    render(stats, users);
+    $('panel').style.display = 'block';
+    $('refresh').style.display = 'inline-block';
+    $('status').textContent = 'Updated ' + new Date().toLocaleTimeString();
+    $('err').textContent = '';
+  } catch (e) {
+    $('err').textContent = e.message;
+    $('panel').style.display = 'none';
+    $('refresh').style.display = 'none';
+    $('status').textContent = '';
+    clearInterval(timer); timer = null;
+  }
+}
+
+async function connect() {
+  KEY = $('key').value.trim();
+  if (!KEY) { $('err').textContent = 'Admin key dao'; return; }
+  sessionStorage.setItem('gh_admin', KEY);
+  await load();
+  if (!timer && $('panel').style.display === 'block') timer = setInterval(load, 8000);
+}
+
+async function act(name, dataset) {
+  try {
+    if (name === 'ban') await api('/api/admin/ban', { username: dataset.user, banned: dataset.banned === 'true' });
+    if (name === 'delete') {
+      if (!confirm(`"${dataset.user}" account delete korbe? Ei kaj ferano jabe na.`)) return;
+      await api('/api/admin/delete-user', { username: dataset.user });
+    }
+    if (name === 'reset') {
+      const password = prompt(`"${dataset.user}" er notun password (6+ character):`);
+      if (!password) return;
+      await api('/api/admin/reset-password', { username: dataset.user, password });
+    }
+    if (name === 'close') {
+      if (!confirm(`Room ${dataset.code} bondho korbe? Sobai kick hobe.`)) return;
+      await api('/api/admin/close-room', { code: dataset.code });
+    }
+    if (name === 'level') {
+      const level = $('lv-' + dataset.code).value;
+      await api('/api/admin/set-level', { code: dataset.code, level });
+    }
+    await load();
+  } catch (e) {
+    $('err').textContent = e.message;
+  }
+}
+
+$('connect').onclick = connect;
+$('refresh').onclick = load;
+$('key').addEventListener('keydown', e => { if (e.key === 'Enter') connect(); });
+document.addEventListener('click', e => {
+  const b = e.target.closest('button[data-act]');
+  if (b) act(b.dataset.act, b.dataset);
+});
+if (KEY) { $('key').value = KEY; connect(); }
+</script>
+</body>
+</html>
